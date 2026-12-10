@@ -1,6 +1,6 @@
 {
   "name": "@emptycatch/drawio-css",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Style draw.io diagrams with CSS: apply a stylesheet to .drawio files, track and remove it, and preview as SVG.",
   "keywords": [
     "drawio",
