@@ -4,7 +4,8 @@ import type { Cell, Page, Point, Rect } from './model.ts';
 import { shapes, type ShapeDefinition } from './shapes.ts';
 import { color, flag, num, resolveStyle, type Style } from './style.ts';
 import { attrs, cssIdent, el, n, type Attrs } from './svg.ts';
-import { labelLines, renderLabel } from './text.ts';
+import { fontFaceCss, fontMeasurer, type FontFile } from './fonts.ts';
+import { labelLines, renderLabel, estimateTextWidth, type TextMeasurer } from './text.ts';
 
 export interface RenderOptions {
   /** Space around the drawing, in pixels. Default 10. */
@@ -15,6 +16,23 @@ export interface RenderOptions {
   idPrefix?: string;
   /** Called for each thing that could not be drawn faithfully (unknown shapes, arrows, ...). */
   onWarning?: (message: string) => void;
+  /**
+   * Fonts to embed in the SVG as `@font-face` rules, so it looks the same where
+   * they are not installed. Labels in these families are also measured with the
+   * fonts' real character widths (TTF, OTF and WOFF; WOFF2 is embedded only).
+   */
+  fonts?: FontFile[];
+  /**
+   * Measure text yourself, for example with opentype.js or a canvas, for exact
+   * wrapping and alignment. Takes precedence over the widths read from `fonts`.
+   */
+  measureText?: TextMeasurer;
+  /**
+   * Give each cell the custom properties (`data-*` attributes) of its groups and
+   * containers, unless it sets them itself. `true` for all properties, or a list
+   * of property names.
+   */
+  inheritAttributes?: boolean | string[];
 }
 
 const ZERO: Rect = { x: 0, y: 0, width: 0, height: 0 };
@@ -34,12 +52,14 @@ class PageRenderer {
   private readonly idPrefix: string;
   private readonly page: Page;
   private readonly options: RenderOptions;
+  private readonly measure: TextMeasurer;
   private extent: Rect | undefined;
 
   constructor(page: Page, options: RenderOptions) {
     this.page = page;
     this.options = options;
     this.idPrefix = options.idPrefix ?? 'cell-';
+    this.measure = options.measureText ?? fontMeasurer(options.fonts ?? [], estimateTextWidth);
   }
 
   render(): string {
@@ -53,6 +73,8 @@ class PageRenderer {
     const backgroundRect =
       background === 'none' ? '' : el('rect', { class: 'background', ...view, fill: background });
 
+    const fonts = this.options.fonts?.length ? fontFaceCss(this.options.fonts) : '';
+    if (fonts) this.defs.unshift(`<style><![CDATA[\n${fonts}\n]]></style>`);
     const defs = this.defs.length > 0 ? `<defs>${this.defs.join('')}</defs>` : '';
 
     return (
@@ -184,10 +206,25 @@ class PageRenderer {
   private groupAttrs(cell: Cell, kind: 'vertex' | 'edge', typeClass: string): Attrs {
     const classes = ['cell', kind, cssIdent(typeClass), ...cell.tags.map((t) => `tag-${cssIdent(t)}`)];
     const data: Attrs = {};
-    for (const [key, value] of Object.entries(cell.attributes)) {
+    for (const [key, value] of Object.entries(this.attributesOf(cell))) {
       data[`data-${key.replace(/[^A-Za-z0-9_.-]/g, '-')}`] = value;
     }
     return { id: this.idPrefix + cell.id, class: classes.join(' '), 'data-cell-id': cell.id, ...data };
+  }
+
+  /** A cell's custom properties, plus those it inherits when `inheritAttributes` is on. */
+  private attributesOf(cell: Cell): Record<string, string> {
+    const inherit = this.options.inheritAttributes;
+    if (!inherit) return cell.attributes;
+    const merged: Record<string, string> = {};
+    const chain: Cell[] = [];
+    for (let c: Cell | undefined = cell.parent; c; c = c.parent) chain.unshift(c);
+    for (const ancestor of chain) {
+      for (const [key, value] of Object.entries(ancestor.attributes)) {
+        if (inherit === true || inherit.includes(key)) merged[key] = value;
+      }
+    }
+    return { ...merged, ...cell.attributes };
   }
 
   private renderVertex(cell: Cell): string {
@@ -198,7 +235,7 @@ class PageRenderer {
 
     // Nothing to paint (text, groups): leave the shape out so CSS for shapes does not reveal it.
     const paint = this.paint(style);
-    const body = paint.fill === 'none' && paint.stroke === 'none' ? '' : shape.render({ bounds: b, style, paint });
+    const body = paint.fill === 'none' && paint.stroke === 'none' ? '' : shape.render({ bounds: b, style, paint, measure: this.measure });
     const label = this.vertexLabel(cell, style, shape, b);
 
     const rotation = num(style, 'rotation', 0) % 360;
@@ -227,7 +264,7 @@ class PageRenderer {
     if (style.verticalLabelPosition === 'top') box.y -= b.height;
     if (style.verticalLabelPosition === 'bottom') box.y += b.height;
     const labelStyle = shape.labelBounds ? { ...style, verticalAlign: 'middle' } : style;
-    return renderLabel(lines, { box, style: labelStyle, wrap: style.whiteSpace === 'wrap' });
+    return renderLabel(lines, { box, style: labelStyle, wrap: style.whiteSpace === 'wrap', measure: this.measure });
   }
 
   private renderEdge(edge: Cell): string {
@@ -285,6 +322,7 @@ class PageRenderer {
       box: { ...anchor, width: 0, height: 0 },
       style: { ...style, spacing: '0' },
       wrap: false,
+      measure: this.measure,
     });
     if (label) this.grow(label.bounds);
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { applyCss, renderSvg, resetCss, type StyleChange } from './index.ts';
+import { applyCss, renderSvg, resetCss, type FontFile, type StyleChange } from './index.ts';
 
 const usage = `Usage:
   drawio-css apply <file.drawio> --css <file.css> [options]
@@ -24,6 +24,11 @@ const usage = `Usage:
       -p, --page <i|name>   Page to render (default: the first)
       -o, --output <file>   Write the SVG here instead of to stdout
           --padding <px>    Space around the drawing (default: 10)
+          --font <spec>     Embed a font and measure labels with it. <spec> is
+                            Family=path, or Family:bold, Family:italic or
+                            Family:bold:italic=path. Repeat for each file.
+          --inherit-data    Give cells the custom properties (data-*) of their
+                            groups and containers
 
   --css can be given more than once; later files win, as in a browser.
   -v, --version prints the version.`;
@@ -36,6 +41,8 @@ const { values, positionals } = parseArgs({
     'dry-run': { type: 'boolean' },
     page: { type: 'string', short: 'p' },
     padding: { type: 'string' },
+    font: { type: 'string', multiple: true },
+    'inherit-data': { type: 'boolean' },
     help: { type: 'boolean', short: 'h' },
     version: { type: 'boolean', short: 'v' },
   },
@@ -78,6 +85,8 @@ try {
       page,
       css,
       padding: values.padding === undefined ? undefined : Number(values.padding),
+      fonts: (values.font ?? []).map(parseFontSpec),
+      inheritAttributes: values['inherit-data'],
       onWarning,
     });
     if (values.output) writeFileSync(values.output, svg);
@@ -86,6 +95,20 @@ try {
 } catch (error) {
   console.error(`error: ${error instanceof Error ? error.message : String(error)}`);
   process.exit(1);
+}
+
+function parseFontSpec(spec: string): FontFile {
+  const eq = spec.indexOf('=');
+  if (eq <= 0) throw new Error(`--font expects Family=path, got "${spec}"`);
+  const [family, ...flags] = spec.slice(0, eq).split(':');
+  const unknown = flags.filter((f) => f !== 'bold' && f !== 'italic');
+  if (!family || unknown.length > 0) throw new Error(`--font: unknown "${unknown.join(':')}" in "${spec}"`);
+  return {
+    family,
+    data: readFileSync(spec.slice(eq + 1)),
+    bold: flags.includes('bold'),
+    italic: flags.includes('italic'),
+  };
 }
 
 function describe(c: StyleChange): string {

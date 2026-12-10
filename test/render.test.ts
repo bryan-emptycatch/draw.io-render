@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { renderAllPages, renderSvg } from '../src/index.ts';
+import { tinyFont } from './font-fixture.ts';
 import { drawio, edge, linePath, vertex } from './helpers.ts';
 
 test('renders a standalone SVG sized to the drawing plus padding', () => {
@@ -68,9 +69,62 @@ test('places edge labels along the edge', () => {
   assert.match(svg, /id="cell-l"[\s\S]*?<tspan x="80"/);
 });
 
-test('turns HTML labels into text lines', () => {
-  const svg = renderSvg(drawio(vertex('a', 'html=1;', 0, 0, 100, 60, 'One &lt;b&gt;two&lt;/b&gt;&lt;br&gt;three &amp;amp; four')));
-  assert.match(svg, />One two<\/tspan><tspan[^>]*>three &amp; four<\/tspan>/);
+test('draws each styled part of an HTML label as its own tspan', () => {
+  const label = '&lt;pre&gt;  {&lt;br&gt;    &lt;span style=&quot;color: rgb(255, 0, 0);&quot;&gt;&quot;id&quot;&lt;/span&gt;: &lt;b&gt;1&lt;/b&gt;&lt;/pre&gt;';
+  const svg = renderSvg(drawio(vertex('a', 'text;html=1;align=left;verticalAlign=top;fontFamily=Raleway;', 0, 0, 200, 60, label)));
+  assert.match(svg, /<text font-family="Raleway"[^>]*xml:space="preserve">/);
+  assert.match(svg, /<tspan x="2" y="[\d.]+" font-family="monospace">  \{<\/tspan>/);
+  assert.match(svg, /<tspan x="2" y="[\d.]+" font-family="monospace">    <\/tspan><tspan font-family="monospace" fill="#ff0000">&quot;id&quot;<\/tspan><tspan font-family="monospace">: <\/tspan><tspan font-family="monospace" font-weight="bold">1<\/tspan>/);
+});
+
+test('wraps styled text across runs and keeps <pre> lines whole', () => {
+  const svg = renderSvg(
+    drawio(vertex('a', 'html=1;whiteSpace=wrap;', 0, 0, 60, 80, 'aaa &lt;b&gt;bbb ccc&lt;/b&gt; ddd') + vertex('p', 'html=1;whiteSpace=wrap;', 0, 100, 30, 40, '&lt;pre&gt;a b c d e f&lt;/pre&gt;')),
+  );
+  assert.match(svg, />aaa <\/tspan><tspan font-weight="bold">bbb<\/tspan><tspan x="30" y="[\d.]+" font-weight="bold">ccc<\/tspan><tspan> ddd<\/tspan>/);
+  assert.match(svg, />a b c d e f<\/tspan>/);
+});
+
+test('uses a custom text measurer for wrapping', () => {
+  const svg = renderSvg(drawio(vertex('a', 'whiteSpace=wrap;', 0, 0, 500, 100, 'one two three')), {
+    measureText: (text) => text.length * 100,
+  });
+  assert.equal(svg.match(/<tspan /g)?.length, 3);
+});
+
+test('embeds fonts in the SVG', () => {
+  const svg = renderSvg(drawio(vertex('a', '', 0, 0, 10, 10, 'x')), { fonts: [{ family: 'Tiny', data: tinyFont() }] });
+  assert.match(svg, /<defs><style><!\[CDATA\[\n@font-face \{ font-family: "Tiny"; src: url\(data:font\/ttf;base64,/);
+});
+
+test('draws diagonal snip rectangles', () => {
+  const svg = renderSvg(drawio(vertex('a', 'shape=mxgraph.basic.diag_snip_rect;dx=6;', 0, 0, 100, 50)));
+  assert.match(svg, /<polygon class="shape"[^>]* points="12,0 100,0 100,38 88,50 0,50 0,12"\/>/);
+});
+
+test('draws callouts as a leader line, or a box with a line, from their corner', () => {
+  const measureText = () => 50; // label box = 60 wide
+  const line = renderSvg(drawio(vertex('a', 'shape=mxgraph.mockup.text.callout;linkText=Hi;textSize=10;callDir=NW;callStyle=line;', 0, 0, 200, 100)), { measureText });
+  assert.match(line, /<polyline class="shape" fill="none"[^>]* points="0,15 60,15 200,100"\/>/);
+  assert.match(line, /<text class="shape-text" x="30"[^>]*>Hi<\/text>/);
+  assert.doesNotMatch(line, /<rect/);
+
+  const box = renderSvg(drawio(vertex('a', 'shape=mxgraph.mockup.text.callout;linkText=Hi;textSize=10;callDir=SE;callStyle=rect;', 0, 0, 200, 100)), { measureText });
+  assert.match(box, /<rect class="shape"[^>]* x="140" y="85" width="60" height="15"\/>/);
+  assert.match(box, /<line class="shape" fill="none"[^>]* x1="170" y1="85" x2="0" y2="0"\/>/);
+});
+
+test('can give cells the custom properties of their containers', () => {
+  const cells =
+    `<UserObject id="g" label="" step="2" owner="ops"><mxCell style="group;" vertex="1" parent="1"><mxGeometry width="100" height="100" as="geometry"/></mxCell></UserObject>` +
+    `<UserObject id="c" label="x" owner="api"><mxCell style="" vertex="1" parent="g"><mxGeometry width="10" height="10" as="geometry"/></mxCell></UserObject>` +
+    vertex('d', '', 20, 0, 10, 10, '', 'g');
+  const file = drawio(cells);
+  assert.match(renderSvg(file), /id="cell-d" class="cell vertex shape-rectangle" data-cell-id="d">/);
+  const all = renderSvg(file, { inheritAttributes: true });
+  assert.match(all, /id="cell-c"[^>]* data-step="2" data-owner="api">/);
+  assert.match(all, /id="cell-d"[^>]* data-step="2" data-owner="ops">/);
+  assert.match(renderSvg(file, { inheritAttributes: ['step'] }), /id="cell-d"[^>]* data-cell-id="d" data-step="2">/);
 });
 
 test('skips hidden cells and leaves out shapes with nothing to paint', () => {
