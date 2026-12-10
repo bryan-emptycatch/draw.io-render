@@ -32,7 +32,7 @@
     "./package.json": "./package.json"
   },
   "bin": {
-    "drawio-css": "./dist/cli.js"
+    "drawio-css": "dist/cli.js"
   },
   "files": [
     "dist"
