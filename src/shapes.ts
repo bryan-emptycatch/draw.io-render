@@ -1,13 +1,16 @@
 import { ellipsePerimeter, polygonPerimeter, rectCorners, center } from './geometry.ts';
 import type { Point, Rect } from './model.ts';
 import { color, flag, num, type Style } from './style.ts';
-import { el, n, pointsAttr, type Attrs } from './svg.ts';
+import { el, escapeXml, n, pointsAttr, type Attrs } from './svg.ts';
+import type { TextMeasurer } from './text.ts';
 
 export interface ShapeContext {
   bounds: Rect;
   style: Style;
   /** Fill, stroke, dash and opacity attributes, plus `class="shape"`. */
   paint: Attrs;
+  /** Measures text, for shapes that draw text of their own. */
+  measure: TextMeasurer;
 }
 
 /**
@@ -100,13 +103,87 @@ function swimlane({ bounds: b, style, paint }: ShapeContext): string {
   ].join('');
 }
 
-function image({ bounds: b, style, paint }: ShapeContext): string {
+function image(ctx: ShapeContext): string {
+  const { bounds: b, style, paint } = ctx;
   let href = style.image ?? '';
   // draw.io drops `;base64` from data URIs because `;` separates style keys.
   href = href.replace(/^data:([\w/+.-]+),(?!.*;base64)/, (_m, mime: string) => `data:${mime};base64,`);
-  if (!href) return rectangle({ bounds: b, style, paint });
+  if (!href) return rectangle(ctx);
   const fit = flag(style, 'imageAspect', true) ? 'xMidYMid meet' : 'none';
   return el('image', { class: paint.class, x: b.x, y: b.y, width: b.width, height: b.height, href, preserveAspectRatio: fit });
+}
+
+/**
+ * draw.io's mxgraph.basic.diag_snip_rect: a rectangle with the top-left and
+ * bottom-right corners cut off. The cut is 2 × `dx` (default 0.5), at most half
+ * the shorter side.
+ */
+function diagSnipOutline({ x, y, width: w, height: h }: Rect, style: Style): Point[] {
+  const dx = Math.min(w * 0.5, h * 0.5, Math.max(0, Math.min(w, num(style, 'dx', 0.5))) * 2);
+  return [
+    { x: x + dx, y },
+    { x: x + w, y },
+    { x: x + w, y: y + h - dx },
+    { x: x + w - dx, y: y + h },
+    { x, y: y + h },
+    { x, y: y + dx },
+  ];
+}
+
+/**
+ * draw.io's mxgraph.mockup.text.callout: a small label in the corner given by
+ * `callDir` (NW, NE, SE, SW), and a leader line to the opposite corner. The
+ * label is the `linkText` style value, not the cell's own label. `callStyle`
+ * is `line` (underline only), `rect` or `roundRect` (a box around the label).
+ */
+function callout({ bounds: b, style, paint, measure }: ShapeContext): string {
+  const text = style.linkText ?? 'Callout';
+  const textSize = num(style, 'textSize', 17);
+  const textColor = color(style.textColor, '#666666');
+  const callStyle = style.callStyle ?? 'line';
+  const dir = style.callDir ?? 'NW';
+  const textWidth = measure(text, { family: 'Helvetica', size: textSize, bold: false, italic: false }) * 1.2 || 70;
+  const callH = textSize * 1.5;
+  const { x, y, width: w, height: h } = b;
+
+  const east = dir === 'NE' || dir === 'SE';
+  const south = dir === 'SE' || dir === 'SW';
+  const boxX = east ? x + w - textWidth : x;
+  const boxY = south ? y + h - callH : y;
+  const target = { x: east ? x : x + w, y: south ? y : y + h };
+  const parts: string[] = [];
+  const stroke = { ...paint, fill: 'none' };
+
+  if (callStyle === 'rect' || callStyle === 'roundRect') {
+    const r = callStyle === 'roundRect' ? callH * 0.25 : undefined;
+    parts.push(el('rect', { ...paint, x: boxX, y: boxY, width: textWidth, height: callH, rx: r }));
+    const from = { x: boxX + textWidth / 2, y: south ? boxY : boxY + callH };
+    parts.push(el('line', { ...stroke, x1: from.x, y1: from.y, x2: target.x, y2: target.y }));
+  } else {
+    // An underline below (or above, for SW/SE) the label, then the leader line.
+    const lineY = south ? y + h : y + callH;
+    const start = east ? x + w : x;
+    const elbow = east ? x + w - textWidth : x + textWidth;
+    parts.push(el('polyline', { ...stroke, points: pointsAttr([{ x: start, y: lineY }, { x: elbow, y: lineY }, target]) }));
+  }
+  if (text !== '') {
+    parts.push(
+      el(
+        'text',
+        {
+          class: 'shape-text',
+          x: boxX + textWidth / 2,
+          y: boxY + callH / 2 + textSize * 0.35,
+          'font-family': 'Helvetica',
+          'font-size': textSize,
+          'text-anchor': 'middle',
+          fill: textColor,
+        },
+        escapeXml(text),
+      ),
+    );
+  }
+  return parts.join('');
 }
 
 /** The shapes this renderer can draw, keyed by draw.io's `shape=` value. */
@@ -172,6 +249,8 @@ export const shapes = new Map<string, ShapeDefinition>([
     },
   ],
   ['image', { render: image }],
+  ['mxgraph.basic.diag_snip_rect', polygonShape(diagSnipOutline)],
+  ['mxgraph.mockup.text.callout', { render: callout }],
   ['group', { render: () => '' }],
 ]);
 

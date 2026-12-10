@@ -4,7 +4,10 @@ import { renderPage, type RenderOptions } from './render.ts';
 import { restyleDocument, type RestyleOptions, type StyleChange } from './restyle.ts';
 
 export type { Cell, DrawioDocument, Geometry, Page, ParsedStyle, Point, Rect } from './model.ts';
+export type { FontFile } from './fonts.ts';
 export type { RenderOptions } from './render.ts';
+export type { FontSpec, TextMeasurer } from './text.ts';
+export { estimateTextWidth } from './text.ts';
 export type { RestyleOptions, StyleChange } from './restyle.ts';
 export { parseDrawio } from './parse.ts';
 
