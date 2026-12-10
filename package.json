@@ -1,0 +1,64 @@
+{
+  "name": "@emptycatch/drawio-css",
+  "version": "0.1.0",
+  "description": "Style draw.io diagrams with CSS: apply a stylesheet to .drawio files, track and remove it, and preview as SVG.",
+  "keywords": [
+    "drawio",
+    "draw.io",
+    "diagrams.net",
+    "css",
+    "stylesheet",
+    "theme",
+    "diagram",
+    "svg",
+    "cli"
+  ],
+  "homepage": "https://github.com/bryan-emptycatch/draw.io-render#readme",
+  "bugs": {
+    "url": "https://github.com/bryan-emptycatch/draw.io-render/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bryan-emptycatch/draw.io-render.git"
+  },
+  "license": "MIT",
+  "author": "bryan-emptycatch",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "drawio-css": "./dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
+    "build": "npm run clean && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+  },
+  "dependencies": {
+    "@xmldom/xmldom": "^0.9.12",
+    "css-select": "^7.0.0",
+    "css-what": "^8.1.0",
+    "postcss": "^8.5.34"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}

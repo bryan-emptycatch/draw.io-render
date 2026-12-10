@@ -1,0 +1,49 @@
+/*
+ * A theme for draw.io diagrams. Apply it with:
+ *   npx @emptycatch/drawio-css apply examples/basic.drawio --css examples/theme.css
+ */
+
+/* Every box, but not free text or edge labels. :where() keeps these base
+   rules at zero specificity so the rules below override them, as in browser CSS. */
+:where(.vertex:not(.text, .edgeLabel)) {
+  stroke: #334155;
+  font-family: Inter;
+}
+
+:where(.shape-rectangle:not(.text, .edgeLabel)) {
+  border-radius: 6px;
+}
+
+/* draw.io tags (Edit > Edit Data > Tags) ... */
+.tag-critical {
+  fill: #fde68a;
+  stroke: #b45309;
+  stroke-width: 2;
+}
+
+/* ... and custom properties from Edit Data. */
+[data-owner="api-team"] {
+  color: #b45309;
+  font-weight: bold;
+}
+
+/* Restyle by the colors already in the diagram. */
+[fillColor="#f8cecc"] {
+  fill: #fee2e2;
+  stroke: #dc2626;
+}
+
+/* Children of a container. */
+.shape-swimlane .vertex {
+  fill: #f3e8ff;
+}
+
+.edge {
+  stroke: #64748b;
+  color: #334155;
+}
+
+/* Any draw.io style key that CSS has no word for: --drawio-<key>. */
+.edge-style-orthogonalEdgeStyle {
+  --drawio-rounded: 1;
+}
