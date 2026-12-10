@@ -1,4 +1,5 @@
-import { inflateSync } from 'node:zlib';
+import { unzlibSync } from 'fflate';
+import { toBase64 } from './bytes.ts';
 import { estimateTextWidth, type FontSpec, type TextMeasurer } from './text.ts';
 
 /** A font file to embed in the SVG and, for TTF, OTF and WOFF, to measure text with. */
@@ -35,7 +36,7 @@ export function fontFaceCss(fonts: readonly FontFile[]): string {
     .map((font) => {
       const format = fontFormat(font.data);
       if (!format) throw new Error(`Font for "${font.family}" is not a TTF, OTF, WOFF or WOFF2 file`);
-      const url = `data:${MIME[format]};base64,${Buffer.from(font.data).toString('base64')}`;
+      const url = `data:${MIME[format]};base64,${toBase64(font.data)}`;
       return (
         `@font-face { font-family: "${font.family.replace(/"/g, '')}"; ` +
         `src: url(${url}) format("${format}"); ` +
@@ -127,7 +128,7 @@ function readTables(data: Uint8Array): Map<string, DataView> | undefined {
       const compressed = view.getUint32(record + 8);
       const original = view.getUint32(record + 12);
       let bytes = data.subarray(offset, offset + compressed);
-      if (compressed < original) bytes = inflateSync(bytes);
+      if (compressed < original) bytes = unzlibSync(bytes);
       tables.set(tag(record), new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength));
     }
     return tables;

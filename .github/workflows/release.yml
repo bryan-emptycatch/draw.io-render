@@ -1,12 +1,15 @@
 name: Release
 
-# Publishes to npm when a version tag (v1.2.3) is pushed. Uses npm trusted
-# publishing: no npm token is stored; npm trusts this workflow through OIDC
-# and records provenance. Set it up once on npmjs.com under the package's
-# Settings > Trusted publishing (repository and workflow file "release.yml").
+# Publishes one package to npm when its tag is pushed:
+#   drawio-css@1.2.3     -> packages/drawio-css
+#   drawio-slidev@1.2.3  -> packages/drawio-slidev
+# Uses npm trusted publishing: no npm token is stored; npm trusts this workflow
+# through OIDC and records provenance. Set it up once per package on
+# npmjs.com under Settings > Trusted publishing (this repository and the
+# workflow file "release.yml").
 on:
   push:
-    tags: ['v*']
+    tags: ['drawio-css@*', 'drawio-slidev@*']
 
 permissions:
   contents: read
@@ -23,13 +26,24 @@ jobs:
           registry-url: https://registry.npmjs.org
       - name: Use an npm that supports trusted publishing
         run: npm install -g npm@latest
-      - name: Check the tag matches package.json
+      - name: Find the package and check the tag matches its version
+        id: package
         run: |
-          version="$(node -p "require('./package.json').version")"
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "Tag $GITHUB_REF_NAME does not match package.json version $version" >&2
+          name="${GITHUB_REF_NAME%@*}"
+          tag_version="${GITHUB_REF_NAME##*@}"
+          dir="packages/$name"
+          if [ ! -f "$dir/package.json" ]; then
+            echo "No package for tag $GITHUB_REF_NAME" >&2
             exit 1
           fi
+          version="$(node -p "require('./$dir/package.json').version")"
+          if [ "$version" != "$tag_version" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match $dir/package.json version $version" >&2
+            exit 1
+          fi
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
       - run: npm ci
-      # prepublishOnly runs the type check, tests and build.
-      - run: npm publish
+      # drawio-slidev's tests import drawio-css's build.
+      - run: npm run build -w packages/drawio-css
+      # prepublishOnly runs the package's type check and tests (and build).
+      - run: npm publish -w ${{ steps.package.outputs.dir }}

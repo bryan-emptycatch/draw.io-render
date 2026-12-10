@@ -1,4 +1,5 @@
-import { deflateRawSync, inflateRawSync } from 'node:zlib';
+import { deflateSync, inflateSync, strFromU8, strToU8 } from 'fflate';
+import { fromBase64, toBase64 } from './bytes.ts';
 import { DOMParser, XMLSerializer, type Element } from '@xmldom/xmldom';
 import type { Cell, DrawioDocument, Geometry, Page, Point } from './model.ts';
 import { parseStyle } from './style.ts';
@@ -199,7 +200,7 @@ export function serializeStyle(cell: Cell): string {
  * Undo draw.io's diagram compression: base64, then raw deflate, then URI encoding.
  */
 export function decompressDiagram(data: string): string {
-  const inflated = inflateRawSync(Buffer.from(data, 'base64')).toString('utf8');
+  const inflated = strFromU8(inflateSync(fromBase64(data)));
   try {
     return decodeURIComponent(inflated);
   } catch {
@@ -209,7 +210,7 @@ export function decompressDiagram(data: string): string {
 
 /** Apply draw.io's diagram compression. */
 export function compressDiagram(xml: string): string {
-  return deflateRawSync(Buffer.from(encodeURIComponent(xml))).toString('base64');
+  return toBase64(deflateSync(strToU8(encodeURIComponent(xml))));
 }
 
 function parseXml(xml: string): Element {

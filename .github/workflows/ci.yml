@@ -21,11 +21,14 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
+      # Both scripts build drawio-css first: drawio-slidev imports its dist.
       - run: npm run typecheck
       - run: npm test
-      - run: npm run build
-      - name: Smoke-test the built CLI
+      - name: Smoke-test the drawio-css CLI
+        working-directory: packages/drawio-css
         run: |
           node dist/cli.js --version
           node dist/cli.js apply examples/basic.drawio --css examples/theme.css --dry-run > /dev/null
           node dist/cli.js svg examples/basic.drawio > /dev/null
+      - name: Check what each package would publish
+        run: npm pack --dry-run --workspaces

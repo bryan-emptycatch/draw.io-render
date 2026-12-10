@@ -1,0 +1,57 @@
+{
+  "name": "@emptycatch/drawio-slidev",
+  "version": "0.1.0",
+  "description": "Slidev addon: show a page of a draw.io diagram as SVG on a slide, optionally styled with CSS.",
+  "keywords": [
+    "slidev-addon",
+    "slidev",
+    "drawio",
+    "draw.io",
+    "diagrams.net",
+    "diagram",
+    "svg"
+  ],
+  "homepage": "https://github.com/bryan-emptycatch/draw.io-render/tree/main/packages/drawio-slidev#readme",
+  "bugs": {
+    "url": "https://github.com/bryan-emptycatch/draw.io-render/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bryan-emptycatch/draw.io-render.git",
+    "directory": "packages/drawio-slidev"
+  },
+  "license": "MIT",
+  "author": "bryan-emptycatch",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "components",
+    "src",
+    "vite.config.ts"
+  ],
+  "engines": {
+    "node": ">=22",
+    "slidev": ">=51.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "prepublishOnly": "npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "@emptycatch/drawio-css": "^0.2.1"
+  },
+  "peerDependencies": {
+    "vue": "^3.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}
