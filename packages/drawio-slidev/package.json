@@ -1,6 +1,6 @@
 {
   "name": "@emptycatch/drawio-slidev",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Slidev addon: show a page of a draw.io diagram as SVG on a slide, optionally styled with CSS.",
   "keywords": [
     "slidev-addon",

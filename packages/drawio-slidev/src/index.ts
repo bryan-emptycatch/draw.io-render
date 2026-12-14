@@ -1,5 +1,10 @@
 import { parseDrawio, renderSvg } from '@emptycatch/drawio-css';
-import type { DrawioDocument, FontSpec, RenderOptions, TextMeasurer } from '@emptycatch/drawio-css';
+import type { DrawioDocument, FontSpec, Page, RenderOptions, TextMeasurer } from '@emptycatch/drawio-css';
+import { type CellStep, readSteps, type StepOptions } from './steps.ts';
+import { createStepper, type Stepper } from './stepper.ts';
+
+export { type CellStep, clickCount, isShown, readSteps, type StepOptions } from './steps.ts';
+export { BUILT_IN_ANIMATIONS, createStepper, type Stepper } from './stepper.ts';
 
 export interface DiagramOptions extends Omit<RenderOptions, 'onWarning'> {
   /**
@@ -19,8 +24,19 @@ export interface DiagramOptions extends Omit<RenderOptions, 'onWarning'> {
   base?: string;
   /** The fetch to use. Default: the global fetch. */
   fetch?: typeof fetch;
-  /** Called with warnings about CSS that could not be applied. */
+  /** Called with warnings about CSS that could not be applied, and about bad step properties. */
   onWarning?: (message: string) => void;
+  /** Default animations for steps: `{ enter: 'fade' }` unless cells say otherwise. */
+  steps?: Omit<StepOptions, 'onWarning'>;
+}
+
+export interface LoadedDiagram {
+  /** The page as an SVG string. */
+  svg: string;
+  /** The page that was drawn. */
+  page: Page;
+  /** Cells that appear or disappear with clicks (see readSteps). */
+  steps: CellStep[];
 }
 
 /** Split "file.drawio#Page%20name" into the file URL and the decoded page name. */
@@ -69,11 +85,11 @@ async function fetchText(url: string, fetcher: typeof fetch): Promise<string> {
 }
 
 /**
- * Fetch a draw.io file and render one page as an SVG string.
+ * Fetch a draw.io file and render one page, also reading its click steps.
  *
- *   await diagramSvg('/diagrams/arch.drawio#Overview')
+ *   const { svg, steps } = await loadDiagram('/diagrams/arch.drawio#Overview')
  */
-export async function diagramSvg(src: string, options: DiagramOptions = {}): Promise<string> {
+export async function loadDiagram(src: string, options: DiagramOptions = {}): Promise<LoadedDiagram> {
   const fetcher = options.fetch ?? globalThis.fetch.bind(globalThis);
   const { url, page: hashPage } = splitPageRef(src);
   if (!url) throw new Error('No diagram URL given');
@@ -86,12 +102,22 @@ export async function diagramSvg(src: string, options: DiagramOptions = {}): Pro
   const css = [sheet, options.css ?? ''].filter(Boolean).join('\n');
 
   const doc = parseDrawio(xml);
-  const { page: _page, cssUrl: _cssUrl, css: _css, base: _base, fetch: _fetch, ...render } = options;
-  return renderSvg(doc, {
-    ...render,
-    page: resolvePage(doc, options.page ?? hashPage),
-    css: css || undefined,
-  });
+  const ref = resolvePage(doc, options.page ?? hashPage);
+  const page = (typeof ref === 'number' ? doc.pages[ref] : doc.pages.find((p) => p.name === ref || p.id === ref))!;
+  const steps = readSteps(page, { ...options.steps, onWarning: options.onWarning });
+  const { page: _page, cssUrl: _cssUrl, css: _css, base: _base, fetch: _fetch, steps: _steps, ...render } = options;
+  const svg = renderSvg(doc, { ...render, page: ref, css: css || undefined });
+  return { svg, page, steps };
+}
+
+/**
+ * Fetch a draw.io file and render one page as an SVG string, fully built up
+ * (every step shown).
+ *
+ *   await diagramSvg('/diagrams/arch.drawio#Overview')
+ */
+export async function diagramSvg(src: string, options: DiagramOptions = {}): Promise<string> {
+  return (await loadDiagram(src, options)).svg;
 }
 
 /**
@@ -124,15 +150,16 @@ export function uniqueIdPrefix(): string {
 }
 
 /**
- * Render a draw.io page into an element, replacing its contents.
+ * Render a draw.io page into an element, replacing its contents. Returns a
+ * stepper for pages with click steps: `stepper.show(n, { animate: true })`
+ * shows the diagram as after n clicks. Until then every step is shown.
  *
- *   await renderInto(document.querySelector('#diagram'), '/arch.drawio#Overview')
+ *   const stepper = await renderInto(document.querySelector('#diagram'), '/arch.drawio#Overview')
  */
-export async function renderInto(element: Element, src: string, options: DiagramOptions = {}): Promise<void> {
+export async function renderInto(element: Element, src: string, options: DiagramOptions = {}): Promise<Stepper> {
   if (typeof document !== 'undefined' && document.fonts) await document.fonts.ready;
-  element.innerHTML = await diagramSvg(src, {
-    idPrefix: uniqueIdPrefix(),
-    measureText: canvasMeasurer(),
-    ...options,
-  });
+  const idPrefix = options.idPrefix ?? uniqueIdPrefix();
+  const { svg, steps } = await loadDiagram(src, { measureText: canvasMeasurer(), ...options, idPrefix });
+  element.innerHTML = svg;
+  return createStepper(element, steps, idPrefix);
 }
